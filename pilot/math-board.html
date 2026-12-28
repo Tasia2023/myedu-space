@@ -40,4 +40,38 @@ $('exchangeDown').onclick=()=>{let o=items.find(x=>x.id===selected),i=placeTypes
 $('placeBlank').onclick=()=>add('placeTable',{x:40,y:60,dots:[0,0,0,0]});$('placeDots').onclick=()=>{let n=$('placeNumber').value.trim();if(!/^\d{1,4}$/.test(n))return alert('Введите число от 0 до 9999');add('placeTable',{x:40,y:60,dots:n.padStart(4,'0').split('').map(Number)});};
  
 svg.addEventListener('dblclick',e=>{if(tool!=='move')return;let o=items.find(z=>z.id===e.target.closest('[data-id]')?.dataset.id);if(o?.type!=='placeTable')return;let p=point(e),x=(p.x-o.x)/(o.s||1),y=(p.y-o.y)/(o.s||1),i=Math.floor(x/160);if(i<0||i>3||y<42||y>257)return;let answer=y>=202,old=answer?(o.answers?.[i]??''):(o.dots?.[i]??0);let v=prompt(answer?'Впиши цифру (0–9)':'Количество кружков (0–9)',old);if(v===null||!(/^[0-9]$/.test(v)||(answer&&v==='')))return;checkpoint();if(answer){o.answers??=['','','',''];o.answers[i]=v}else{o.dots??=[0,0,0,0];o.dots[i]=Number(v)}render();});
+
+/* Shared lesson bridge: accept only bounded board objects and raster images. */
+function validateSharedBoard(d){
+ if(!d||!Array.isArray(d.items)||d.items.length>500||!['grid','plain','ruled'].includes(d.bg))throw Error('Недопустимая доска');
+ const allowed=new Set(['ruler','units','clock','motion','fraction','percent','formula','triangle','circle','graph','trig','line','house','placeTable','hundred','thousand','ten','one','counter','frame','cell','column','text','image','stroke']);
+ const numKeys=['angle','base','c','h','hour','len','max','minute','r','s','size','step','t','v','w','width','x','y'];
+ const textKeys=['a','b','n','response','text','unit'];
+ const enums={font:['hand','print'],calcMode:['practice','teach','free'],layout:['column','horizontal'],op:['+','−','×','÷'],feedback:['','correct','wrong']};
+ const seen=new Set(), cleaned=[];
+ const number=(x,lo=-10000,hi=10000)=>{if((typeof x!=='number'&&typeof x!=='string')||!Number.isFinite(Number(x))||Number(x)<lo||Number(x)>hi)throw Error('Число вне допустимых границ');return Number(x)};
+ const string=(x,max=300)=>{if(typeof x!=='string'&&typeof x!=='number')throw Error('Недопустимый текст');const t=String(x);if(t.length>max)throw Error('Слишком длинный текст');return t};
+ for(const o of d.items){
+  if(!o||!allowed.has(o.type)||typeof o.id!=='string'||!/^[a-zA-Z0-9_-]{1,80}$/.test(o.id)||seen.has(o.id))throw Error('Недопустимый объект');
+  seen.add(o.id);const q={id:o.id,type:o.type,x:number(o.x),y:number(o.y),s:number(o.s??1,.2,5)};
+  for(const k of numKeys)if(o[k]!==undefined)q[k]=number(o[k],k==='max'?1:k==='s'?.2:-10000,k==='max'?100:k==='s'?5:10000);
+  for(const k of textKeys)if(o[k]!==undefined)q[k]=string(o[k],o.type==='column'?20:300);
+  if(o.color!==undefined){if(typeof o.color!=='string'||!/^#[0-9a-f]{6}$/i.test(o.color))throw Error('Недопустимый цвет');q.color=o.color}
+  for(const [k,values] of Object.entries(enums))if(o[k]!==undefined){if(!values.includes(o[k]))throw Error('Недопустимое свойство');q[k]=o[k]}
+  for(const k of ['show','auto','deg'])if(o[k]!==undefined){if(typeof o[k]!=='boolean')throw Error('Недопустимое свойство');q[k]=o[k]}
+  if(o.kind!==undefined){const k=string(o.kind,30);if(o.type==='units'&&!['длина','масса','время','площадь','объём'].includes(k))throw Error('Неизвестная величина');q.kind=k}
+  for(const [k,limit] of [['cells',6],['answers',4]])if(o[k]!==undefined){if(!Array.isArray(o[k])||o[k].length>limit)throw Error('Недопустимые клетки');q[k]=o[k].map(v=>v==null?'':string(v,30))}
+  if(o.dots!==undefined){if(!Array.isArray(o.dots)||o.dots.length!==4)throw Error('Недопустимые точки');q.dots=o.dots.map(v=>number(v,0,9))}
+  if(o.type==='stroke'){if(!Array.isArray(o.points)||o.points.length>12000)throw Error('Слишком длинный штрих');q.points=o.points.map(p=>{if(!Array.isArray(p)||p.length!==2)throw Error('Недопустимая точка');return p.map(v=>number(v))})}
+  if(o.type==='image'){if(typeof o.src!=='string'||!/^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(o.src)||o.src.length>750000)throw Error('Только небольшие растровые изображения');q.src=o.src}
+  cleaned.push(q)
+ }
+ return {items:cleaned,bg:d.bg,cellSize:number(d.cellSize??45,10,100)};
+}
+window.MyEduBoard={
+ snapshot:()=>snapshot(),
+ validated:()=>validateSharedBoard(JSON.parse(snapshot())),
+ busy:()=>!!drag||document.activeElement?.matches('input,textarea,select'),
+ apply(state){const clean=validateSharedBoard(state);past=[];future=[];cursorCell=null;restore(JSON.stringify(clean));return snapshot()}
+};
 </script></html>
